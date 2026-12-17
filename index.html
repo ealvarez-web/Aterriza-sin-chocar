@@ -1,0 +1,375 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#17172f">
+<title>Aterriza sin chocar</title>
+<style>
+  :root {
+    --ink: #f8f0e6; --muted: #c9c2dc; --lav: #b9a6ef; --amber: #ffc77d;
+    --panel: rgba(24, 24, 55, .72); --line: rgba(235,225,255,.18);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin:0; width:100%; height:100%; overflow:hidden; }
+  body {
+    color:var(--ink); font-family: ui-rounded, "Segoe UI", system-ui, sans-serif;
+    background: radial-gradient(ellipse at 50% 100%, #665078 0%, #29294d 48%, #11152d 100%);
+    user-select:none; -webkit-user-select:none;
+  }
+  #game { position:relative; width:100%; height:100%; min-height:420px; overflow:hidden; }
+  canvas { position:absolute; inset:0; width:100%; height:100%; display:block; }
+  .topbar {
+    position:absolute; z-index:3; top:14px; left:14px; right:14px;
+    display:flex; align-items:center; justify-content:space-between; gap:10px; pointer-events:none;
+  }
+  .hud { display:flex; flex-wrap:wrap; gap:8px; pointer-events:auto; }
+  .pill, button {
+    border:1px solid var(--line); color:var(--ink); background:rgba(25,25,56,.72);
+    border-radius:14px; padding:9px 13px; backdrop-filter:blur(12px);
+    box-shadow:0 8px 24px rgba(0,0,0,.12); font:inherit;
+  }
+  .pill { font-size:13px; color:var(--muted); }
+  .pill strong { color:var(--ink); font-weight:650; }
+  button { cursor:pointer; transition:transform .15s, background .15s; }
+  button:hover { background:rgba(75,67,115,.8); transform:translateY(-1px); }
+  button:active { transform:translateY(1px); }
+  button:focus-visible { outline:2px solid var(--amber); outline-offset:3px; }
+  .icon-btn { min-width:42px; padding:9px 11px; }
+  .status {
+    position:absolute; z-index:3; top:76px; left:50%; transform:translateX(-50%);
+    border-radius:999px; padding:7px 14px; background:rgba(21,22,49,.68);
+    border:1px solid var(--line); color:#b8f0c9; font-size:13px; white-space:nowrap;
+  }
+  .status.warn { color:#ffd28c; } .status.danger { color:#ff9d9d; }
+  .overlay {
+    position:absolute; z-index:5; inset:0; display:grid; place-items:center;
+    padding:20px; background:rgba(12,14,34,.28); backdrop-filter:blur(5px);
+  }
+  .panel {
+    width:min(440px, 94vw); padding:30px 28px; text-align:center;
+    border:1px solid rgba(239,226,255,.2); border-radius:26px;
+    background:linear-gradient(145deg, rgba(42,39,78,.94), rgba(25,28,58,.94));
+    box-shadow:0 24px 80px rgba(0,0,0,.3);
+  }
+  .eyebrow { color:var(--amber); font-size:11px; letter-spacing:.18em; text-transform:uppercase; }
+  h1 { margin:10px 0 8px; font-size:clamp(30px, 6vw, 43px); line-height:1.05; letter-spacing:-.04em; }
+  h2 { margin:10px 0 8px; font-size:27px; }
+  .sub { color:var(--muted); line-height:1.6; font-size:14px; margin:12px 0 22px; }
+  .primary { background:linear-gradient(110deg,#e7b87e,#c3a9ef); color:#28213e; border:0; font-weight:750; padding:12px 24px; min-width:150px; }
+  .primary:hover { background:linear-gradient(110deg,#f2c991,#d2c0ff); }
+  .hidden { display:none !important; }
+  .meter {
+    width:90px; height:7px; display:inline-block; vertical-align:middle; margin-left:6px;
+    border-radius:9px; background:rgba(255,255,255,.13); overflow:hidden;
+  }
+  .meter > i { display:block; height:100%; width:100%; background:linear-gradient(90deg,#a7e7c0,#ffd28c); border-radius:9px; }
+  .touch {
+    position:absolute; z-index:4; bottom:18px; left:0; right:0; display:flex;
+    justify-content:space-between; align-items:end; padding:0 18px; pointer-events:none;
+  }
+  .touch-group { display:flex; gap:10px; pointer-events:auto; }
+  .touch button { width:56px; height:56px; border-radius:18px; font-size:20px; background:rgba(26,25,57,.55); touch-action:none; }
+  .touch button.boost { width:72px; font-size:12px; font-weight:700; color:#ffd59c; }
+  .hint { font-size:12px; color:#c8c2dc; margin-top:16px; opacity:.85; }
+  @media (max-width:600px) {
+    .topbar { top:9px; left:9px; right:9px; align-items:flex-start; }
+    .hud { gap:5px; max-width:calc(100% - 48px); }
+    .pill { padding:7px 9px; font-size:11px; }
+    .status { top:82px; font-size:12px; }
+    .touch { bottom:12px; }
+    .touch button { width:52px; height:52px; }
+  }
+  @media (max-height:560px) {
+    .touch { bottom:8px; }
+    .touch button { height:44px; width:48px; }
+    .panel { padding:20px; }
+  }
+</style>
+</head>
+<body>
+<div id="game">
+  <canvas id="scene" aria-label="Zona de aterrizaje"></canvas>
+  <div class="topbar">
+    <div class="hud">
+      <div class="pill">Nivel <strong id="level">1 / 3</strong></div>
+      <div class="pill">Velocidad <strong id="speed">0.0</strong> <span style="opacity:.7">/ segura ≤ 2.2</span></div>
+      <div class="pill">Energía <strong id="fuelText">100%</strong><span class="meter"><i id="fuelBar"></i></span></div>
+    </div>
+    <div style="display:flex;gap:7px;pointer-events:auto">
+      <button class="icon-btn" id="mute" aria-label="Silenciar sonido" title="Sonido">♫</button>
+      <button class="icon-btn" id="restart" title="Reiniciar nivel" aria-label="Reiniciar nivel">↻</button>
+    </div>
+  </div>
+  <div id="status" class="status">● Velocidad segura</div>
+  <div class="touch">
+    <div class="touch-group">
+      <button id="left" aria-label="Mover a la izquierda">←</button>
+      <button id="right" aria-label="Mover a la derecha">→</button>
+    </div>
+    <div class="touch-group">
+      <button class="boost" id="boost" aria-label="Activar propulsor">▲<br>IMPULSO</button>
+    </div>
+  </div>
+  <section id="start" class="overlay">
+    <div class="panel">
+      <div class="eyebrow">Un pequeño viaje entre estrellas</div>
+      <h1>Aterriza<br>sin chocar</h1>
+      <p class="sub">Guía tu cápsula hasta la plataforma con calma.<br>Controla la caída, corrige la dirección y aterriza suavemente.</p>
+      <button class="primary" id="play">Jugar</button>
+      <div class="hint">↑ / W: propulsor · ← → / A D: dirección</div>
+    </div>
+  </section>
+  <section id="result" class="overlay hidden">
+    <div class="panel">
+      <div class="eyebrow" id="resultEyebrow">Misión completada</div>
+      <h2 id="resultTitle">Aterrizaje suave</h2>
+      <p class="sub" id="resultText">La cápsula llegó a salvo.</p>
+      <button class="primary" id="resultButton">Siguiente nivel</button>
+      <div class="hint">Puedes usar el teclado o los controles táctiles.</div>
+    </div>
+  </section>
+</div>
+<script>
+(() => {
+  "use strict";
+  // Canvas y elementos de interfaz
+  const canvas = document.getElementById("scene");
+  const ctx = canvas.getContext("2d");
+  const $ = id => document.getElementById(id);
+  const ui = {
+    level:$("level"), speed:$("speed"), fuelText:$("fuelText"), fuelBar:$("fuelBar"),
+    status:$("status"), start:$("start"), result:$("result"), resultTitle:$("resultTitle"),
+    resultText:$("resultText"), resultButton:$("resultButton"), resultEyebrow:$("resultEyebrow")
+  };
+  let W=0, H=0, dpr=1, last=0, state="start", levelIndex=0, muted=false;
+  let ship, platform, fuel=100, wind=0, windPhase=0, particles=[], stars=[], keys={left:false,right:false,boost:false};
+  let audioCtx=null, engineOsc=null, engineGain=null;
+
+  const levels = [
+    {name:"Brisa suave", gravity:0.105, width:150, wind:0, moving:0, safe:2.2, maxTilt:0.23},
+    {name:"Corriente de aire", gravity:0.112, width:126, wind:0.025, moving:0, safe:2.25, maxTilt:0.24},
+    {name:"Plataforma móvil", gravity:0.112, width:116, wind:0.018, moving:42, safe:2.3, maxTilt:0.25}
+  ];
+
+  function resize() {
+    dpr=Math.min(window.devicePixelRatio||1,2);
+    W=canvas.clientWidth; H=canvas.clientHeight;
+    canvas.width=Math.round(W*dpr); canvas.height=Math.round(H*dpr);
+    ctx.setTransform(dpr,0,0,dpr,0,0);
+    if (platform) platform.y=H-94;
+  }
+  window.addEventListener("resize", resize);
+  function newRun() {
+    const cfg=levels[levelIndex];
+    fuel=100; wind=0; windPhase=0;
+    platform={baseX:W/2, x:W/2, y:H-94, width:cfg.width, height:12, phase:0};
+    ship={x:W/2, y:Math.max(150,H*.22), vx:0, vy:0, angle:0, radius:15, landed:false};
+    particles=[];
+    for(let i=0;i<30;i++) particles.push({x:Math.random()*W,y:Math.random()*H,v:10+Math.random()*20,a:.12+Math.random()*.25});
+    updateHud();
+  }
+  function startGame() { levelIndex=0; newRun(); state="playing"; ui.start.classList.add("hidden"); ui.result.classList.add("hidden"); }
+  function restartLevel() { if(state==="start") return; newRun(); state="playing"; ui.result.classList.add("hidden"); }
+  function nextLevel() {
+    if(levelIndex<2){ levelIndex++; newRun(); state="playing"; ui.result.classList.add("hidden"); }
+    else { state="won"; showResult("¡Viaje completado!","Has aterrizado con éxito en los tres destinos.","Volver a jugar","Constelación conquistada"); }
+  }
+  function showResult(title, text, button, eyebrow) {
+    ui.resultTitle.textContent=title; ui.resultText.textContent=text;
+    ui.resultButton.textContent=button; ui.resultEyebrow.textContent=eyebrow;
+    ui.result.classList.remove("hidden");
+  }
+  function updateHud() {
+    ui.level.textContent=(levelIndex+1)+" / 3 · "+levels[levelIndex].name;
+    ui.fuelText.textContent=Math.round(fuel)+"%";
+    ui.fuelBar.style.width=fuel+"%";
+    ui.speed.textContent=Math.abs(ship?.vy||0).toFixed(1);
+    const safe=levels[levelIndex].safe, v=Math.abs(ship?.vy||0);
+    ui.status.textContent=v<=safe ? "● Velocidad segura" : v<=safe*1.35 ? "● Reduce un poco la velocidad" : "● Demasiado rápida";
+    ui.status.className="status"+(v<=safe?"":v<=safe*1.35?" warn":" danger");
+  }
+
+  // Sonidos sencillos sintetizados: no se descargan archivos externos.
+  function audio() {
+    if(muted) return null;
+    if(!audioCtx) audioCtx=new (window.AudioContext||window.webkitAudioContext)();
+    if(audioCtx.state==="suspended") audioCtx.resume();
+    return audioCtx;
+  }
+  function engine(on) {
+    const ac=audio(); if(!ac) return;
+    if(on && !engineOsc) {
+      engineOsc=ac.createOscillator(); engineGain=ac.createGain();
+      engineOsc.type="sine"; engineOsc.frequency.value=72;
+      engineGain.gain.value=0.0001;
+      engineOsc.connect(engineGain); engineGain.connect(ac.destination); engineOsc.start();
+    }
+    if(engineGain) engineGain.gain.setTargetAtTime(on?.025:.0001,ac.currentTime,.08);
+    if(!on && engineOsc) {
+      const osc=engineOsc, gain=engineGain; engineOsc=null; engineGain=null;
+      setTimeout(()=>{try{osc.stop();osc.disconnect();gain.disconnect();}catch(e){}},350);
+    }
+  }
+  function blip(freq,duration,type="sine",volume=.04) {
+    const ac=audio(); if(!ac) return;
+    const o=ac.createOscillator(), g=ac.createGain();
+    o.type=type; o.frequency.setValueAtTime(freq,ac.currentTime);
+    o.frequency.exponentialRampToValueAtTime(Math.max(35,freq*.65),ac.currentTime+duration);
+    g.gain.setValueAtTime(volume,ac.currentTime); g.gain.exponentialRampToValueAtTime(.001,ac.currentTime+duration);
+    o.connect(g); g.connect(ac.destination); o.start(); o.stop(ac.currentTime+duration);
+  }
+  $("mute").addEventListener("click",()=>{
+    muted=!muted; $("mute").textContent=muted?"×":"♫";
+    $("mute").setAttribute("aria-label",muted?"Activar sonido":"Silenciar sonido");
+    if(muted) engine(false);
+  });
+
+  // Controles: teclado y botones mantenidos (incluido touch).
+  window.addEventListener("keydown",e=>{
+    const k=e.key.toLowerCase();
+    if(["arrowup","arrowleft","arrowright"," "].includes(k)) e.preventDefault();
+    if(k==="arrowup"||k==="w") keys.boost=true;
+    if(k==="arrowleft"||k==="a") keys.left=true;
+    if(k==="arrowright"||k==="d") keys.right=true;
+    if(k==="r") restartLevel();
+    if(k==="enter" && state==="start") startGame();
+    if(k==="enter" && state==="won") startGame();
+  });
+  window.addEventListener("keyup",e=>{
+    const k=e.key.toLowerCase();
+    if(k==="arrowup"||k==="w") keys.boost=false;
+    if(k==="arrowleft"||k==="a") keys.left=false;
+    if(k==="arrowright"||k==="d") keys.right=false;
+  });
+  function bindHold(id,key) {
+    const el=$(id);
+    const down=e=>{e.preventDefault(); keys[key]=true;};
+    const up=e=>{e.preventDefault(); keys[key]=false;};
+    el.addEventListener("pointerdown",down);
+    ["pointerup","pointerleave","pointercancel"].forEach(ev=>el.addEventListener(ev,up));
+  }
+  bindHold("left","left"); bindHold("right","right"); bindHold("boost","boost");
+  $("play").addEventListener("click",startGame);
+  $("restart").addEventListener("click",restartLevel);
+  ui.resultButton.addEventListener("click",()=>state==="won"?startGame():nextLevel());
+
+  function land(success,reason) {
+    if(state!=="playing") return;
+    state=success?"success":"crash"; ship.landed=true; engine(false);
+    if(success) {
+      blip(620,.22,"sine",.055);
+      showResult("Aterrizaje suave","¡Perfecto! Has tocado la plataforma con control y precisión.",levelIndex===2?"Ver resultado":"Siguiente nivel","Nivel "+(levelIndex+1)+" completado");
+      ui.resultButton.textContent=levelIndex===2?"Ver victoria":"Siguiente nivel";
+    } else {
+      blip(105,.32,"triangle",.045);
+      showResult("Casi lo logras",""+reason+" Respira, ajusta el impulso y vuelve a intentarlo.","Reintentar nivel","Aterrizaje fallido");
+    }
+  }
+
+  function update(dt) {
+    if(state!=="playing") { engine(false); return; }
+    const cfg=levels[levelIndex], s=ship;
+    windPhase+=dt*.0007;
+    wind=Math.sin(windPhase*1.6)*cfg.wind;
+    platform.phase+=dt*.00045;
+    platform.x=platform.baseX+Math.sin(platform.phase)*cfg.moving;
+    // Pequeñas partículas decorativas de viento en los niveles con brisa.
+    for(const p of particles){p.y+=p.v*dt/1000;if(p.y>H){p.y=-4;p.x=Math.random()*W;}}
+    const boosting=keys.boost && fuel>0;
+    engine(boosting);
+    if(boosting){ s.vy-=.19*dt/16.67; fuel=Math.max(0,fuel-.18*dt/16.67); }
+    else fuel=Math.min(100,fuel+.025*dt/16.67);
+    const steer=(keys.right?1:0)-(keys.left?1:0);
+    s.vx+=steer*.055*dt/16.67 + wind*dt/16.67;
+    s.vx*=Math.pow(.992,dt/16.67);
+    s.vy+=cfg.gravity*dt/16.67;
+    s.vy=Math.max(-3.5,Math.min(5.5,s.vy));
+    s.x+=s.vx*dt/16.67; s.y+=s.vy*dt/16.67;
+    s.angle+=(steer*.012-s.angle*.08)*dt/16.67;
+    s.angle=Math.max(-.48,Math.min(.48,s.angle));
+    // Límites laterales suaves: evita perder la cápsula de vista.
+    if(s.x<18){s.x=18;s.vx=Math.max(0,s.vx)*.3;}
+    if(s.x>W-18){s.x=W-18;s.vx=Math.min(0,s.vx)*.3;}
+    // Contacto con la superficie de la plataforma.
+    const bottom=s.y+s.radius;
+    if(bottom>=platform.y && s.y<H+30) {
+      const aligned=Math.abs(s.x-platform.x)<=platform.width/2-s.radius*.45;
+      const safeSpeed=Math.abs(s.vy)<=cfg.safe;
+      const safeTilt=Math.abs(s.angle)<=cfg.maxTilt;
+      if(aligned&&safeSpeed&&safeTilt) land(true,"");
+      else {
+        let why=!aligned?"La cápsula quedó fuera de la plataforma.":!safeSpeed?"La velocidad vertical era demasiado alta.":"La cápsula llegó demasiado inclinada.";
+        land(false,why);
+      }
+    }
+    if(s.y>H+50) land(false,"La cápsula se perdió de vista.");
+    updateHud();
+  }
+
+  function roundedRect(x,y,w,h,r) {
+    ctx.beginPath(); ctx.roundRect(x,y,w,h,r);
+  }
+  function draw() {
+    // Fondo degradado de atardecer nocturno.
+    const grad=ctx.createLinearGradient(0,0,0,H);
+    grad.addColorStop(0,"#171a39"); grad.addColorStop(.55,"#373454"); grad.addColorStop(1,"#8b6680");
+    ctx.fillStyle=grad; ctx.fillRect(0,0,W,H);
+    // Resplandor cálido en el horizonte.
+    const glow=ctx.createRadialGradient(W*.5,H*.83,5,W*.5,H*.83,H*.62);
+    glow.addColorStop(0,"rgba(255,190,130,.22)"); glow.addColorStop(1,"rgba(255,190,130,0)");
+    ctx.fillStyle=glow; ctx.fillRect(0,0,W,H);
+    // Estrellas.
+    for(let i=0;i<58;i++){
+      const x=(i*127.7)%W, y=(i*71.3)%(H*.72), r=(i%4===0)?1.5:.8;
+      ctx.fillStyle=`rgba(255,244,224,${.25+(i%5)*.1})`; ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);ctx.fill();
+    }
+    // Colinas lejanas.
+    ctx.fillStyle="rgba(28,30,62,.34)"; ctx.beginPath();ctx.moveTo(0,H*.82);
+    for(let x=0;x<=W;x+=20)ctx.lineTo(x,H*.78+Math.sin(x*.012)*16+Math.sin(x*.027)*9);
+    ctx.lineTo(W,H);ctx.lineTo(0,H);ctx.fill();
+    if(levelIndex>0 && state!=="start"){
+      ctx.strokeStyle="rgba(214,205,245,.18)";ctx.lineWidth=1;
+      particles.forEach(p=>{ctx.beginPath();ctx.moveTo(p.x,p.y);ctx.lineTo(p.x-9,p.y-2);ctx.stroke();});
+      ctx.fillStyle="rgba(235,220,255,.48)";ctx.font="12px system-ui";
+      ctx.fillText(wind>=0?"Viento →":"← Viento",W-90,Math.max(125,H*.3));
+    }
+    if(platform){
+      // Sombra y plataforma.
+      ctx.fillStyle="rgba(10,12,30,.25)";roundedRect(platform.x-platform.width/2,platform.y+8,platform.width,10,7);ctx.fill();
+      ctx.shadowColor="rgba(255,201,138,.45)";ctx.shadowBlur=18;
+      const pg=ctx.createLinearGradient(0,platform.y,0,platform.y+12);
+      pg.addColorStop(0,"#ffe0ad");pg.addColorStop(1,"#d89b81");
+      ctx.fillStyle=pg;roundedRect(platform.x-platform.width/2,platform.y,platform.width,12,6);ctx.fill();ctx.shadowBlur=0;
+      ctx.fillStyle="rgba(255,245,220,.75)";ctx.fillRect(platform.x-platform.width/2+12,platform.y+3,platform.width-24,2);
+      ctx.fillStyle="rgba(255,222,183,.35)";ctx.beginPath();ctx.arc(platform.x,platform.y+6,platform.width*.7,0,Math.PI*2);ctx.fill();
+    }
+    if(ship){
+      const s=ship;
+      ctx.save();ctx.translate(s.x,s.y);ctx.rotate(s.angle);
+      // Llama suave cuando se usa el propulsor.
+      if(state==="playing"&&keys.boost&&fuel>0){
+        const flame=ctx.createLinearGradient(0,10,0,32);flame.addColorStop(0,"#fff1bd");flame.addColorStop(1,"rgba(255,153,104,0)");
+        ctx.fillStyle=flame;ctx.beginPath();ctx.moveTo(-5,10);ctx.quadraticCurveTo(-2,23,0,31);ctx.quadraticCurveTo(3,23,5,10);ctx.fill();
+      }
+      ctx.shadowColor="rgba(225,211,255,.45)";ctx.shadowBlur=15;
+      const body=ctx.createLinearGradient(-13,-14,13,15);body.addColorStop(0,"#fff2d8");body.addColorStop(1,"#b9a7e6");
+      ctx.fillStyle=body;ctx.beginPath();ctx.moveTo(0,-18);ctx.quadraticCurveTo(14,-9,12,8);ctx.quadraticCurveTo(0,17,-12,8);ctx.quadraticCurveTo(-14,-9,0,-18);ctx.fill();
+      ctx.shadowBlur=0;
+      ctx.fillStyle="#6d688f";ctx.beginPath();ctx.ellipse(0,-3,6,8,0,0,Math.PI*2);ctx.fill();
+      ctx.fillStyle="#ffe5b7";ctx.beginPath();ctx.arc(-2,-5,1.7,0,Math.PI*2);ctx.fill();
+      ctx.fillStyle="#d9c4e8";ctx.fillRect(-12,7,24,4);
+      ctx.restore();
+    }
+    // Suelo oscuro y sutil.
+    ctx.fillStyle="rgba(15,18,42,.42)";ctx.fillRect(0,H-5,W,5);
+  }
+  function frame(now) {
+    const dt=Math.min(40,now-(last||now));last=now;
+    update(dt);draw();requestAnimationFrame(frame);
+  }
+  resize(); newRun(); requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
